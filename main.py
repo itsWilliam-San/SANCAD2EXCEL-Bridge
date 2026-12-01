@@ -1,4 +1,5 @@
 import json
+import random
 import socket
 import sys
 import time
@@ -10,12 +11,30 @@ from flux_sdk.rpc import Request, Response
 from pydantic import BaseModel
 from typing_extensions import Text
 
+import extractor
 from extractor import ENTITY_LIST_ADAPTER, TextEntity
 
 plugin = Plugin("com.unofficialsancad.SancadExtractorBridge")
 
 
-def dealWithRequest(request: bytes) -> list[TextEntity]:
+class TcpConnectionError(Exception):
+    """Raised when a TCP connection cannot be established or maintened."""
+
+
+def _recv_line(sock: socket.socket, chunk_size: int = 4096) -> bytes:
+    buffer = bytearray()
+    while True:
+        chunk = sock.recv(chunk_size)
+        if not chunk:
+            break
+        buffer.extend(chunk)
+        if b"\n" in buffer:
+            line, _, _ = buffer.partition(b"\n")
+            return bytes(line)
+    return bytes(buffer)
+
+
+def dealWithRequest(request: bytes) -> System:
     request_str = request.decode("utf-8")
 
     res = Response.model_validate_json(request_str)
@@ -23,58 +42,77 @@ def dealWithRequest(request: bytes) -> list[TextEntity]:
     if not res.result:
         raise Exception(f"Failed. {res.error}")
 
-    return ENTITY_LIST_ADAPTER.validate_json(res.result)
+    entities = ENTITY_LIST_ADAPTER.validate_json(res.result)
+
+    path = Path("output.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    json_bytes = ENTITY_LIST_ADAPTER.dump_json(entities, indent=2)
+    path.write_bytes(json_bytes)
+
+    ENTITY_LIST_ADAPTER.dump_json(entities, indent=2)
+
+    return extractor.convert(entities)
 
 
-def try_connect() -> list[TextEntity] | None:
+def try_connect(timeout_secs: float = 30.0, retry_interval: float = 0.5) -> System:
     host = "127.0.0.1"
     port = 8080
+    deadline = time.monotonic() + timeout_secs
+    attempt = 0
 
-    max_attempts = 3
-    interval_secs = 5
+    while True:
+        attempt += 1
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            plugin.logger.error(
+                f"No connection could be established within {timeout_secs}s."
+            )
+            raise TcpConnectionError(
+                f"No connection could be established within {timeout_secs}s."
+            )
 
-    for attempt in range(max_attempts):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client_socket:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.settimeout(min(2.0, remaining))
             try:
                 plugin.logger.info(
-                    f"Trying to connect to {host}:{port} (Attempt {attempt + 1}/{max_attempts})..."
+                    f"Listening on {host}:{port} (Attempt {attempt}, "
+                    f"{remaining:.1f}s remaining)..."
                 )
-                client_socket.connect((host, port))
+                s.bind((host, port))
+                s.listen(1)
 
-                plugin.logger.info(f"Connection with {host}:{port} done.")
+                conn, addr = s.accept()
 
-                while True:
+                with conn:
+                    # Aguarda até o restante do prazo total para receber a resposta do CAD
+                    conn.settimeout(max(1.0, deadline - time.monotonic()))
+                    plugin.logger.info(f"Connection by {addr}.")
+
                     payload = '{"id": "request-123", "method": "extract_data"}\n'
-                    client_socket.sendall(payload.encode("utf-8"))
+                    conn.sendall(payload.encode("utf-8"))
 
-                    response_bytes: bytes = client_socket.recv(1024)
-
+                    response_bytes = _recv_line(conn)
                     if not response_bytes:
                         plugin.logger.info("EOF from client socket")
-                        break
+                        raise TcpConnectionError("Empty response from client.")
 
                     return dealWithRequest(response_bytes)
 
             except (ConnectionRefusedError, TimeoutError, OSError) as e:
-                plugin.logger.warning(f"Failed to Connect. Reason: {e}")
-
-                if attempt < max_attempts - 1:
-                    time.sleep(interval_secs)
-                else:
-                    plugin.logger.error(
-                        "No connection could be done. Exting the script..."
-                    )
-                    raise TcpConnectionError("No connection could be established.")
+                plugin.logger.warning(
+                    f"Attempt {attempt} failed ({type(e).__name__}): {e}"
+                )
+                remaining_after = deadline - time.monotonic()
+                if remaining_after > 0:
+                    sleep_for = min(retry_interval, remaining_after)
+                    time.sleep(sleep_for)
 
 
 @plugin.method("start_extraction")
 def start():
-    try_connect()
+    return try_connect()
 
 
 if __name__ == "__main__":
     plugin.start()
-
-
-class TcpConnectionError(Exception):
-    """Raised when a TCP connection cannot be established or maintened."""

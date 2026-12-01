@@ -3,6 +3,8 @@ from itertools import batched, dropwhile, takewhile
 
 from flux_sdk.network import Connection, Intermediate, Pipe, Primary, Segment, System
 from pydantic import BaseModel, TypeAdapter
+from pydantic.aliases import AliasChoices
+from pydantic.fields import Field
 
 __all__ = [
     "convert",
@@ -57,8 +59,8 @@ class SegmentData(BaseModel):
 
 
 class Position(BaseModel):
-    x: float
-    y: float
+    x: float = Field(validation_alias=AliasChoices("x", "X"))
+    y: float = Field(validation_alias=AliasChoices("y", "Y"))
 
 
 class TextEntity(BaseModel):
