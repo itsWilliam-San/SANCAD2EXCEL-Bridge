@@ -8,11 +8,14 @@ from flux_sdk import Plugin
 from flux_sdk.network import System
 from flux_sdk.rpc import Request, Response
 from pydantic import BaseModel
+from typing_extensions import Text
+
+from extractor import ENTITY_LIST_ADAPTER, TextEntity
 
 plugin = Plugin("com.unofficialsancad.SancadExtractorBridge")
 
 
-def dealWithRequest(request: bytes) -> System:
+def dealWithRequest(request: bytes) -> list[TextEntity]:
     request_str = request.decode("utf-8")
 
     res = Response.model_validate_json(request_str)
@@ -20,10 +23,10 @@ def dealWithRequest(request: bytes) -> System:
     if not res.result:
         raise Exception(f"Failed. {res.error}")
 
-    return res.result
+    return ENTITY_LIST_ADAPTER.validate_json(res.result)
 
 
-def try_connect():
+def try_connect() -> list[TextEntity] | None:
     host = "127.0.0.1"
     port = 8080
 
@@ -53,15 +56,13 @@ def try_connect():
                     return dealWithRequest(response_bytes)
 
             except (ConnectionRefusedError, TimeoutError, OSError) as e:
-                print(f"[WARNING]: Failed to Connect. Reason: {e}")
+                plugin.logger.warning(f"Failed to Connect. Reason: {e}")
 
                 if attempt < max_attempts - 1:
-                    print(f"A new attempt will run after {interval_secs}s.")
                     time.sleep(interval_secs)
                 else:
-                    print(
-                        "No connection could be done. Exiting the script...",
-                        file=sys.stderr,
+                    plugin.logger.error(
+                        "No connection could be done. Exting the script..."
                     )
                     raise TcpConnectionError("No connection could be established.")
 

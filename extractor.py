@@ -13,6 +13,7 @@ __all__ = [
     "toNetwork",
 ]
 
+
 BASIN = re.compile(r"^B[ÁA]CIA: .*$", re.IGNORECASE)
 COLLECTION = re.compile(r"^COLETOR: \d+$", re.IGNORECASE)
 
@@ -63,6 +64,9 @@ class Position(BaseModel):
 class TextEntity(BaseModel):
     Content: str
     Coordinates: Position
+
+
+ENTITY_LIST_ADAPTER = TypeAdapter(list[TextEntity])
 
 
 def _setupData(rawData: list[TextEntity]):

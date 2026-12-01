@@ -4,10 +4,9 @@ import pytest
 from flux_sdk.network import System
 from pydantic import TypeAdapter
 
-from main import TextEntity, convert
+from extractor import ENTITY_LIST_ADAPTER, TextEntity, convert
 
 TEST_DIR = Path(__file__).parent
-ENTITY_LIST_ADAPTER = TypeAdapter(list[TextEntity])
 
 
 @pytest.mark.parametrize("case_name", ["case 1", "case 2"])
