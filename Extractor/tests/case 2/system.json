@@ -1,0 +1,110 @@
+{
+  "primary": [
+    {
+      "ID": "SB1-022",
+      "TerrainLevel": 842.754,
+      "InvertLevel": 841.698,
+      "Depth": 1.056,
+      "UpstreamManholes": null,
+      "DownstreamConnection": ["SB1-023", "4-1"],
+      "psets": null
+    },
+    {
+      "ID": "SB1-023",
+      "TerrainLevel": 839.414,
+      "InvertLevel": 837.994,
+      "Depth": 1.42,
+      "UpstreamManholes": ["SB1-022"],
+      "DownstreamConnection": ["SB1-024", "4-2"],
+      "psets": null
+    },
+    {
+      "ID": "SB1-024",
+      "TerrainLevel": 837.708,
+      "InvertLevel": 835.801,
+      "Depth": 1.907,
+      "UpstreamManholes": ["SB1-023"],
+      "DownstreamConnection": null,
+      "psets": null
+    }
+  ],
+  "Intermediates": [
+    {
+      "ID": "4-1E1",
+      "TerrainLevel": 841.654,
+      "InvertLevel": 840.362,
+      "Depth": 1.292
+    },
+    {
+      "ID": "4-1E2",
+      "TerrainLevel": 840.076,
+      "InvertLevel": 839.026,
+      "Depth": 1.05
+    },
+    {
+      "ID": "4-2E1",
+      "TerrainLevel": 838.426,
+      "InvertLevel": 837.376,
+      "Depth": 1.05
+    },
+    {
+      "ID": "4-2E2",
+      "TerrainLevel": 837.98,
+      "InvertLevel": 836.758,
+      "Depth": 1.222
+    },
+    {
+      "ID": "4-3E1",
+      "TerrainLevel": 835.892,
+      "InvertLevel": 834.842,
+      "Depth": 1.05
+    }
+  ],
+  "Segments": [
+    {
+      "ID": "4-1",
+      "connection": {
+        "kind": "DG",
+        "InvertLevel": 838.358
+      },
+      "pipe": {
+        "Material": "PVC",
+        "Length": 50.0,
+        "Slope": 0.0668,
+        "Diameter": 150.0
+      },
+      "Intermediates": ["4-1E1", "4-1E2"],
+      "IntermediateDistance": 20.0
+    },
+    {
+      "ID": "4-2",
+      "connection": {
+        "kind": "DG",
+        "InvertLevel": 836.294
+      },
+      "pipe": {
+        "Material": "PVC",
+        "Length": 55.0,
+        "Slope": 0.03091,
+        "Diameter": 150.0
+      },
+      "Intermediates": ["4-2E1", "4-2E2"],
+      "IntermediateDistance": 20.0
+    },
+    {
+      "ID": "4-3",
+      "connection": {
+        "kind": "DG",
+        "InvertLevel": 833.979
+      },
+      "pipe": {
+        "Material": "PVC",
+        "Length": 38.0,
+        "Slope": 0.04795,
+        "Diameter": 150.0
+      },
+      "Intermediates": ["4-3E1"],
+      "IntermediateDistance": null
+    }
+  ]
+}

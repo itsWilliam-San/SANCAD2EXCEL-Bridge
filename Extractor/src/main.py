@@ -1,0 +1,440 @@
+import re
+from itertools import batched, dropwhile, takewhile
+
+from flux_sdk.network import Connection, Intermediate, Pipe, Primary, Segment, System
+from pydantic import BaseModel, TypeAdapter
+
+__all__ = [
+    "convert",
+    "segmentDataToSegment",
+    "splitPrimaryConnection",
+    "splitPrimaryIntermediate",
+    "stationDataToStation",
+    "toNetwork",
+]
+
+BASIN = re.compile(r"^B[ÁA]CIA: .*$", re.IGNORECASE)
+COLLECTION = re.compile(r"^COLETOR: \d+$", re.IGNORECASE)
+
+# StationNames
+MANHOLE = re.compile(r"^SB\d+-\d+$", re.IGNORECASE)
+INTERMEDIATE = re.compile(r"^\d+-\d+E\d+$", re.IGNORECASE)
+STEP_DROP = re.compile(r"^TQ\s\d(?:[.,]\d+)?$", re.IGNORECASE)
+DROP_PIPE = re.compile(r"^DG\s\d(?:[.,]\d+)?$", re.IGNORECASE)
+
+# SegmentsSyntaxe
+COMP_DIAM = re.compile(r"^(\d+)-(\d+)$", re.IGNORECASE)
+
+IGNORE = {"OBS", "CTJ", "CCJ", "PRFJ"}
+
+STATION_HEADER = {"PVM", "CTM", "CCM", "PRFM"}
+
+SEGMENT_HEADER = {
+    "COL-TRE",
+    "COMP-DIAM",
+    "DECLIV",
+    "ACUMUL.",
+    "VAZÃO (l/s)",
+    "MATERIAL",
+}
+
+
+class StationData(BaseModel):
+    id: str
+    terrain: float
+    invert: float
+    depth: float
+
+
+class SegmentData(BaseModel):
+    id: str
+    length: float
+    diam: float
+    slope: float
+    flowRate: float
+    material: str
+
+
+class Position(BaseModel):
+    x: float
+    y: float
+
+
+class TextEntity(BaseModel):
+    Content: str
+    Coordinates: Position
+
+
+def _setupData(rawData: list[TextEntity]):
+    """Ordena e filtra as entidades textuais brutas até o início da próxima bacia.
+
+    Args:
+        rawData: Lista de entidades de texto extraídas com suas coordenadas.
+
+    Returns:
+        Lista filtrada de entidades iniciando em ``"PVM"``, encerrando antes de
+        uma correspondência de ``BASIN`` e removendo itens presentes em
+        ``IGNORE``.
+    """
+    data = sorted(rawData, key=lambda item: (-item.Coordinates.y, item.Coordinates.x))
+
+    data = list(
+        filter(
+            lambda v: v.Content not in IGNORE,
+            takewhile(
+                lambda v: re.search(BASIN, v.Content) is None,
+                dropwhile(lambda v: v.Content != "PVM", data),
+            ),
+        )
+    )
+
+    return data
+
+
+def _splitData(entities: list[TextEntity]):
+    """Separa, ordena verticalmente e agrupa entidades em estações e trechos.
+
+    Args:
+        entities: Lista de entidades textuais já filtradas por ``setupData``.
+
+    Returns:
+        Tupla ``(stations, segments)`` contendo as listas formatadas de
+        ``StationData`` e ``SegmentData``.
+    """
+    shouldCapture = False
+
+    stationData: list[TextEntity] = []
+    segmentData: list[TextEntity] = []
+
+    for value in entities:
+        if not shouldCapture and value.Content == "COL-TRE":
+            shouldCapture = True
+
+        if shouldCapture:
+            if value.Content == "ESTACAS":
+                shouldCapture = False
+                stationData.append(value)
+            else:
+                segmentData.append(value)
+        else:
+            stationData.append(value)
+
+    # Verticalize the data
+    stationData = sorted(stationData, key=lambda v: (v.Coordinates.x, -v.Coordinates.y))
+    segmentData = sorted(segmentData, key=lambda v: (v.Coordinates.x, -v.Coordinates.y))
+
+    # Remove headers
+    stationData = stationData[len(STATION_HEADER) + 1 :]
+    segmentData = segmentData[len(SEGMENT_HEADER) :]
+
+    groupedStationData = [
+        list(batch) for batch in batched(stationData, len(STATION_HEADER))
+    ]
+    groupedSegmentData = [
+        list(batch) for batch in batched(segmentData, len(SEGMENT_HEADER))
+    ]
+
+    stations: list[StationData] = list(map(_stationFormat, groupedStationData))
+    segments: list[SegmentData] = list(map(_segmentFormat, groupedSegmentData))
+
+    return stations, segments
+
+
+def _stationFormat(station: list[TextEntity]) -> StationData:
+    """Converte um lote de entidades de estação em um modelo ``StationData``.
+
+    Args:
+        station: Lista com os campos da estação na ordem esperada.
+
+    Returns:
+        Instância de ``StationData`` com identificador e cotas/profundidade
+        convertidos para ``float``.
+    """
+    if INTERMEDIATE.search(station[-1].Content):
+        station = station[-1:] + station[:-1]
+
+    result = StationData(
+        id=station[0].Content,
+        terrain=float(station[1].Content),
+        invert=float(station[2].Content),
+        depth=float(station[3].Content),
+    )
+
+    return result
+
+
+def _segmentFormat(segment: list[TextEntity]) -> SegmentData:
+    """Converte um lote de entidades de trecho em um modelo ``SegmentData``.
+
+    Args:
+        segment: Lista com os campos do trecho conforme ``SEGMENT_HEADER``.
+
+    Returns:
+        Instância de ``SegmentData`` com comprimento, diâmetro, declividade,
+        vazão e material extraídos.
+
+    Raises:
+        ValueError: Se o valor de ``COMP-DIAM`` não corresponder ao padrão
+            ``COMP_DIAM``.
+    """
+    match = COMP_DIAM.search(segment[1].Content)
+
+    if match is None:
+        raise ValueError(
+            f"Não foi possível encontrar o Comprimento e Diametro do valor: {segment[1].Content}"
+        )
+
+    length = float(match.group(1))
+    diam = float(match.group(2))
+
+    # The order is: ID, LENGTH-DIAM, SLOPE, ACUMUL., FLOW RATE, MATERIAL
+    result = SegmentData(
+        id=segment[0].Content,
+        length=length,
+        diam=diam,
+        slope=float(segment[2].Content),
+        flowRate=float(segment[4].Content),
+        material=segment[5].Content,
+    )
+
+    return result
+
+
+def stationDataToStation(station: StationData) -> Primary | Intermediate:
+    """Converte um ``StationData`` em entidade de rede ``Primary`` ou ``Intermediate``.
+
+    Args:
+        station: Dados estruturados da estação.
+
+    Returns:
+        Instância de ``Intermediate`` se o ID corresponder a ``INTERMEDIATE``,
+        ou ``Primary`` caso contrário.
+    """
+    if INTERMEDIATE.search(station.id):
+        result = Intermediate(
+            ID=station.id,
+            TerrainLevel=station.terrain,
+            InvertLevel=station.invert,
+            Depth=station.depth,
+        )
+    else:
+        result = Primary(
+            ID=station.id,
+            TerrainLevel=station.terrain,
+            InvertLevel=station.invert,
+            Depth=station.depth,
+            UpstreamManholes=None,
+            DownstreamConnection=None,
+        )
+
+    return result
+
+
+def segmentDataToSegment(segment: SegmentData) -> Segment:
+    """Converte um ``SegmentData`` em um modelo ``Segment`` da rede.
+
+    Args:
+        segment: Dados estruturados do trecho.
+
+    Returns:
+        Instância de ``Segment`` configurada com ``Pipe`` e conexões/estacas
+        intermediárias inicialmente vazias (``None``).
+    """
+    result = Segment(
+        ID=segment.id,
+        Connection=None,
+        Pipe=Pipe(
+            Material=segment.material,
+            Length=segment.length,
+            Slope=segment.slope,
+            Diameter=segment.diam,
+        ),
+        Intermediates=None,
+        IntermediateDistance=None,
+    )
+
+    return result
+
+
+def splitPrimaryIntermediate(stations: list[Primary | Intermediate]):
+    """Separa estações convertidas em listas de ``Primary`` e ``Intermediate``.
+
+    Args:
+        stations: Lista mista de instâncias ``Primary`` e ``Intermediate``.
+
+    Returns:
+        Tupla ``(primaries, intermediates)`` com as duas listas separadas.
+    """
+    primaries: list[Primary] = []
+    intermediates: list[Intermediate] = []
+
+    for station in stations:
+        if isinstance(station, Primary):
+            primaries.append(station)
+        else:
+            intermediates.append(station)
+
+    return primaries, intermediates
+
+
+def splitPrimaryConnection(primaries: list[Primary]):
+    """Separa estações ``Primary`` entre poços de visita e conexões de queda.
+
+    Args:
+        primaries: Lista de estações do tipo ``Primary``.
+
+    Returns:
+        Tupla ``(manholes, connections)`` contendo poços (``manholes``) e
+        dispositivos ``TQ``/``DG`` (``connections``).
+    """
+    manholes: list[Primary] = []
+    connections: list[Primary] = []
+
+    for primary in primaries:
+        if STEP_DROP.search(primary.ID) or DROP_PIPE.search(primary.ID):
+            connections.append(primary)
+        else:
+            manholes.append(primary)
+
+    return manholes, connections
+
+
+def _joinStationSegment(
+    stations: list[Primary | Intermediate], segments: list[Segment]
+) -> System:
+    """Monta o grafo da rede associando estações, conexões e intermediárias aos trechos.
+
+    Args:
+        stations: Sequência ordenada de estações (``Primary`` e ``Intermediate``).
+        segments: Lista de segmentos da rede na ordem de fluxo.
+
+    Returns:
+        Instância de ``System`` com poços primários conectados (montante/jusante),
+        estações intermediárias vinculadas aos trechos e conexões registradas.
+    """
+    primaries, intermediates = splitPrimaryIntermediate(stations)
+
+    primaries, connections = splitPrimaryConnection(primaries)
+
+    # Add connection
+    currentSegment = 0
+    for connection in connections:
+        if STEP_DROP.search(connection.ID):
+            segments[currentSegment].connection = Connection(
+                kind="TQ", InvertLevel=connection.InvertLevel
+            )
+            currentSegment += 1
+        elif DROP_PIPE.search(connection.ID):
+            segments[currentSegment].connection = Connection(
+                kind="DG", InvertLevel=connection.InvertLevel
+            )
+            currentSegment += 1
+
+    # Connect Sections
+    montante_idx = 0
+    jusante_idx = 1
+    segment_idx = 0
+    while jusante_idx < len(primaries):
+        segments[segment_idx].IntermediateDistance = 20  # This is the DEFAULT
+
+        primaries[montante_idx].DownstreamConnection = (
+            primaries[jusante_idx].ID,
+            segments[segment_idx].ID,
+        )
+
+        jusante = primaries[jusante_idx]
+
+        if jusante.UpstreamManholes is None:
+            jusante.UpstreamManholes = []
+
+        jusante.UpstreamManholes.append(primaries[montante_idx].ID)
+
+        montante_idx += 1
+        jusante_idx += 1
+        segment_idx += 1
+
+    # Add the Intermediate Sections to their respective Segments
+    currentSegment = -1  # The first should always not be a Intermediate
+    for station in stations:
+        if isinstance(station, Intermediate):
+            segment = segments[currentSegment]
+
+            if segment.Intermediates is None:
+                segment.Intermediates = []
+
+            segment.Intermediates.append(station.ID)
+        elif MANHOLE.search(
+            station.ID
+        ):  # Only increase it if a manhole is found. It shouldn't increase if it's a Connection
+            currentSegment += 1
+
+    return System(Primary=primaries, Intermediates=intermediates, Segments=segments)
+
+
+def toNetwork(station: list[StationData], segment: list[SegmentData]):
+    """Converte listas de ``StationData`` e ``SegmentData`` em um ``System``.
+
+    Args:
+        station: Lista de dados de estação formatados.
+        segment: Lista de dados de trecho formatados.
+
+    Returns:
+        Instância de ``System`` gerada por ``_joinStationSegment``.
+    """
+    stations = list(map(stationDataToStation, station))
+    segments = list(map(segmentDataToSegment, segment))
+
+    result = _joinStationSegment(stations, segments)
+
+    return result
+
+
+def convert(entities: list[TextEntity]):
+    """Executa o pipeline completo de conversão de ``TextEntity`` para ``System``.
+
+    Args:
+        entities: Lista bruta de entidades textuais extraídas.
+
+    Returns:
+        Instância de ``System`` representando a rede montada.
+    """
+    entities = _setupData(entities)
+    stationData, segmentData = _splitData(entities)
+
+    network = toNetwork(stationData, segmentData)
+
+    return network
+
+
+def _main():
+    """Lê um arquivo JSON de ``TextEntity``, converte para ``System`` e imprime o JSON.
+
+    Returns:
+        Instância de ``System`` resultante da conversão.
+    """
+
+    if len(sys.argv) < 2:
+        raise SystemExit("Uso: python main.py <entrada.json> [saida.json]")
+
+    jsonFilePath = sys.argv[1]
+    outputFilePath = sys.argv[2] if len(sys.argv) > 2 else None
+
+    with open(jsonFilePath, "r", encoding="utf-8") as file:
+        content = file.read()
+        adapter = TypeAdapter(list[TextEntity])
+
+        entities = adapter.validate_json(content)
+
+        result = convert(entities)
+
+        if outputFilePath:
+            with open(outputFilePath, "w", encoding="utf-8") as outputFile:
+                outputFile.write(result.model_dump_json(indent=2, by_alias=True))
+        else:
+            print(result.model_dump_json(indent=2, by_alias=True))
+
+
+if __name__ == "__main__":
+    import sys
+
+    _main()

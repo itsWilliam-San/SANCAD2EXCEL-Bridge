@@ -1,0 +1,83 @@
+{
+  "primary": [
+    {
+      "ID": "SB1-016",
+      "TerrainLevel": 836.729,
+      "InvertLevel": 833.526,
+      "Depth": 3.203,
+      "UpstreamManholes": null,
+      "DownstreamConnection": ["SB1-017", "1-16"],
+      "psets": null
+    },
+    {
+      "ID": "SB1-017",
+      "TerrainLevel": 834.892,
+      "InvertLevel": 833.413,
+      "Depth": 1.479,
+      "UpstreamManholes": ["SB1-016"],
+      "DownstreamConnection": ["SB1-018", "1-17"],
+      "psets": null
+    },
+    {
+      "ID": "SB1-018",
+      "TerrainLevel": 831.824,
+      "InvertLevel": 830.774,
+      "Depth": 1.05,
+      "UpstreamManholes": ["SB1-017"],
+      "DownstreamConnection": null,
+      "psets": null
+    }
+  ],
+  "Intermediates": [
+    {
+      "ID": "1-16E1",
+      "TerrainLevel": 835.875,
+      "InvertLevel": 833.468,
+      "Depth": 2.407
+    },
+    {
+      "ID": "1-17E1",
+      "TerrainLevel": 834.067,
+      "InvertLevel": 832.7,
+      "Depth": 1.367
+    },
+    {
+      "ID": "1-17E2",
+      "TerrainLevel": 833.242,
+      "InvertLevel": 831.986,
+      "Depth": 1.256
+    },
+    {
+      "ID": "1-17E3",
+      "TerrainLevel": 832.418,
+      "InvertLevel": 831.274,
+      "Depth": 1.144
+    }
+  ],
+  "Segments": [
+    {
+      "ID": "1-16",
+      "connection": null,
+      "pipe": {
+        "Material": "PVC",
+        "Length": 39.0,
+        "Slope": 0.0029,
+        "Diameter": 150.0
+      },
+      "Intermediates": ["1-16E1"],
+      "IntermediateDistance": 20.0
+    },
+    {
+      "ID": "1-17",
+      "connection": null,
+      "pipe": {
+        "Material": "PVC",
+        "Length": 74.0,
+        "Slope": 0.03566,
+        "Diameter": 150.0
+      },
+      "Intermediates": ["1-17E1", "1-17E2", "1-17E3"],
+      "IntermediateDistance": 20.0
+    }
+  ]
+}

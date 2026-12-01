@@ -1,0 +1,17 @@
+{
+  "name": "Sancad Table extractor Bridge",
+  "description": "Controlar o Plugin SANCAD-Extractor e extrai a tabela.",
+  "version": "1.0.0",
+  "author": "William",
+  "id": "com.unofficialsancad.SancadExtractorBridge",
+  "tags": ["extractor", "sancad"],
+  "exports": [
+    {
+      "id": "start_extraction",
+      "label": "Começar extração",
+      "description": "Faz contato com o Plugin externo no AutoCAD/ZwCAD e começa a execução de extração. Apos clicar em executar, abra o seu aplicativo e siga as instruções",
+      "entrypoint": "start_extraction",
+      "update_network_data": true
+    }
+  ]
+}
