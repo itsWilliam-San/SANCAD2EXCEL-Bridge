@@ -1,6 +1,6 @@
 {
-  "name": "Sancad Table extractor Bridge",
-  "description": "Controlar o Plugin SANCAD-Extractor e extrai a tabela.",
+  "name": "Sancad Extractor Bridge",
+  "description": "Controlar o Plugin SANCAD-Extractor e extrai e importa a tabela.",
   "version": "1.0.0",
   "author": "William",
   "id": "com.unofficialsancad.SancadExtractorBridge",

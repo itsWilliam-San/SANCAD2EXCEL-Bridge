@@ -3,7 +3,7 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sancad-extractor"
+name = "sancad-extractor-bridge"
 version = "0.1.0"
 description = "Extração e validação de dados de rede vindo do aplicativo SanCAD com Pydantic"
 requires-python = ">=3.11"
