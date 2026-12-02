@@ -97,6 +97,22 @@ def _setupData(rawData: list[TextEntity]):
     return data
 
 
+def _batchEntitiesHorizontally(
+    entities: list[TextEntity], headers: set[str]
+) -> list[list[TextEntity]]:
+    batchedStation: list[list[TextEntity]] = []
+
+    batch: list[TextEntity] = []
+    for entity in entities:
+        if entity.Content in headers and len(batch) > 0:
+            batchedStation.append(batch)
+            batch = []
+
+        batch.append(entity)
+
+    return batchedStation
+
+
 def _splitData(entities: list[TextEntity]):
     """Separa, ordena verticalmente e agrupa entidades em estações e trechos.
 
@@ -125,6 +141,21 @@ def _splitData(entities: list[TextEntity]):
         else:
             stationData.append(value)
 
+    # This pice of code tries to fix the Y axis and sort it again in case groups like the PRFM are not perfectly aligned.
+    # It's only meant to fix some small differences only.
+    stationHorizontalBatch = _batchEntitiesHorizontally(
+        stationData, STATION_HEADER | {"ESTACAS"}
+    )
+    segmentHorizontalBatch = _batchEntitiesHorizontally(segmentData, SEGMENT_HEADER)
+
+    stationLinesNotAligned = _notAlignedBatches(stationHorizontalBatch, True)
+    segmentLinesNotAligned = _notAlignedBatches(segmentHorizontalBatch, True)
+
+    if len(stationLinesNotAligned) > 0:
+        _alignBatchesInPlace(stationLinesNotAligned, False)
+    if len(segmentLinesNotAligned) > 0:
+        _alignBatchesInPlace(segmentLinesNotAligned, False)
+
     # Verticalize the data
     stationData = sorted(stationData, key=lambda v: (v.Coordinates.x, -v.Coordinates.y))
     segmentData = sorted(segmentData, key=lambda v: (v.Coordinates.x, -v.Coordinates.y))
@@ -142,13 +173,13 @@ def _splitData(entities: list[TextEntity]):
 
     # If any batch is unaligned, we try to fix it and sort it again, this might be enough
     # to get around some lists that are not completely aligned.
-    stationsNotAligned = _notXAlignedBatches(groupedStationData)
-    segmentsNotAligned = _notXAlignedBatches(groupedSegmentData)
+    stationsNotAligned = _notAlignedBatches(groupedStationData, True)
+    segmentsNotAligned = _notAlignedBatches(groupedSegmentData, True)
 
     if len(stationsNotAligned) > 0:
-        _alignXBatchesInPlace(stationsNotAligned)
+        _alignBatchesInPlace(stationsNotAligned, True)
     if len(segmentsNotAligned) > 0:
-        _alignXBatchesInPlace(segmentsNotAligned)
+        _alignBatchesInPlace(segmentsNotAligned, True)
 
     stations: list[StationData] = list(map(_stationFormat, groupedStationData))
     segments: list[SegmentData] = list(map(_segmentFormat, groupedSegmentData))
@@ -156,31 +187,42 @@ def _splitData(entities: list[TextEntity]):
     return stations, segments
 
 
-def _alignXBatchesInPlace(batches: list[list[TextEntity]]):
+def _alignBatchesInPlace(batches: list[list[TextEntity]], x_asis: bool):
     """Takes a batch already organized and align the X position of them.
 
     Args:
         Batched entities already sorted and organized from the `_splitData` function before the map.
+        x_axis: True for X False for Y
     Returns:
         Nothing, this is an impure functions :(
     """
 
     for batch in batches:
-        reference = batch[0].Coordinates.x
+        reference = batch[0].Coordinates.x if x_asis else batch[0].Coordinates.y
 
         remaining = batch[1:]
 
         for cur in remaining:
-            cur.Coordinates.x = reference
+            if x_asis:
+                cur.Coordinates.x = reference
+            else:
+                cur.Coordinates.y = reference
 
-        batch.sort(key=lambda v: (v.Coordinates.x, -v.Coordinates.y))
+        batch.sort(
+            key=lambda v: (
+                (v.Coordinates.x, -v.Coordinates.y)
+                if x_asis
+                else (-v.Coordinates.y, v.Coordinates.x)
+            )
+        )
 
 
-def _notXAlignedBatches(batches: list[list[TextEntity]]):
+def _notAlignedBatches(batches: list[list[TextEntity]], x_axis: bool):
     """This function is meant to help debug some entities and give the user/developer a quicker way if the entities are aligned
 
     Args:
         Batched entities already sorted and organized from the `_splitData` function before the map.
+        x_axis: True for X False for Y
     Returns:
         A list contaning the batches that are not aligned.
     """
@@ -188,11 +230,14 @@ def _notXAlignedBatches(batches: list[list[TextEntity]]):
     notAlignedBatches: list[list[TextEntity]] = []
 
     for batch in batches:
-        reference = batch[0].Coordinates.x
+        reference = batch[0].Coordinates.x if x_axis else batch[0].Coordinates.y
 
         remaining = batch[1:]
 
-        notAligned = any(entity.Coordinates.x != reference for entity in remaining)
+        notAligned = any(
+            (entity.Coordinates.x if x_axis else entity.Coordinates.y) != reference
+            for entity in remaining
+        )
 
         if notAligned:
             notAlignedBatches.append(batch)
