@@ -82,6 +82,16 @@ def _setupData(rawData: list[TextEntity]):
         uma correspondência de ``BASIN`` e removendo itens presentes em
         ``IGNORE``.
     """
+
+    # This is added since although softwares like ZwCAD stores a double for their coordinates, the user can only work with three
+    # decimal numbers. And people usually work with that but their actuall representation might be wrong, so to not cause any confusion
+    # for the end user we'll work with what they can see instead of what is actually stored. The lack of pression doesn't matter here
+    # so it's okay to use float instead of Decimal. Also, we're not calculing anything here, only comparisions, so problems with float
+    # is not that import for us.
+    for entity in rawData:
+        entity.Coordinates.x = round(entity.Coordinates.x, 3)
+        entity.Coordinates.y = round(entity.Coordinates.y, 3)
+
     data = sorted(rawData, key=lambda item: (-item.Coordinates.y, item.Coordinates.x))
 
     data = list(
