@@ -9,10 +9,11 @@ from flux_sdk import Plugin
 from flux_sdk.network import System
 from flux_sdk.rpc import Request, Response
 from pydantic import BaseModel
+from pydantic.type_adapter import TypeAdapter
 from typing_extensions import Text
 
 import extractor
-from extractor import ENTITY_LIST_ADAPTER, TextEntity
+from extractor import ENTITY_LIST_ADAPTER, PlantRnDto, TextEntity, addRNToNetwork
 
 plugin = Plugin("com.unofficialsancad.SancadExtractorBridge")
 
@@ -34,22 +35,15 @@ def _recv_line(sock: socket.socket, chunk_size: int = 4096) -> bytes:
     return bytes(buffer)
 
 
-def dealWithRequest(request: bytes) -> System:
-    request_str = request.decode("utf-8")
+def buildNetworkSystem(response: bytes) -> System:
+    response_str = response.decode("utf-8")
 
-    res = Response.model_validate_json(request_str)
+    res = Response.model_validate_json(response_str)
 
     if not res.result:
         raise Exception(f"Failed. {res.error}")
 
     entities = ENTITY_LIST_ADAPTER.validate_json(res.result)
-
-    path = Path("output.json")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    json_bytes = ENTITY_LIST_ADAPTER.dump_json(entities, indent=2)
-    path.write_bytes(json_bytes)
-
-    ENTITY_LIST_ADAPTER.dump_json(entities, indent=2)
 
     return extractor.convert(entities)
 
@@ -97,7 +91,33 @@ def try_connect(timeout_secs: float = 30.0, retry_interval: float = 0.5) -> Syst
                         plugin.logger.info("EOF from client socket")
                         raise TcpConnectionError("Empty response from client.")
 
-                    return dealWithRequest(response_bytes)
+                    network = buildNetworkSystem(response_bytes)
+
+                    plugin.logger.info("Chamando Funcao GETRN")
+
+                    # Get RN
+                    payload = '{"id": "request-123", "method": "get_rn"}\n'
+                    conn.sendall(payload.encode("utf-8"))
+
+                    plugin.logger.info("Funcao GETRN enviada")
+
+                    response_bytes = _recv_line(conn)
+                    if not response_bytes:
+                        plugin.logger.info("EOF from client socket")
+                        raise TcpConnectionError("Empty response from client.")
+
+                    plugin.logger.info("Resposta de GTRN recebida")
+
+                    response_str = response_bytes.decode("utf-8")
+
+                    res = Response.model_validate_json(response_str)
+
+                    if res.result:
+                        listAdapter = TypeAdapter(list[PlantRnDto])
+                        data = listAdapter.validate_json(res.result)
+                        addRNToNetwork(network, data)
+
+                    return network
 
             except (ConnectionRefusedError, TimeoutError, OSError) as e:
                 plugin.logger.warning(
