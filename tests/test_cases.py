@@ -2,9 +2,8 @@ from pathlib import Path
 
 import pytest
 from flux_sdk.network import System
-from pydantic import TypeAdapter
 
-from extractor import ENTITY_LIST_ADAPTER, TextEntity, convert
+from extractor import ENTITY_LIST_ADAPTER, convert
 
 TEST_DIR = Path(__file__).parent
 
