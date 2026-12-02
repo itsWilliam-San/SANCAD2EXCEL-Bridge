@@ -140,10 +140,64 @@ def _splitData(entities: list[TextEntity]):
         list(batch) for batch in batched(segmentData, len(SEGMENT_HEADER))
     ]
 
+    # If any batch is unaligned, we try to fix it and sort it again, this might be enough
+    # to get around some lists that are not completely aligned.
+    stationsNotAligned = _notXAlignedBatches(groupedStationData)
+    segmentsNotAligned = _notXAlignedBatches(groupedSegmentData)
+
+    if len(stationsNotAligned) > 0:
+        _alignXBatchesInPlace(stationsNotAligned)
+    if len(segmentsNotAligned) > 0:
+        _alignXBatchesInPlace(segmentsNotAligned)
+
     stations: list[StationData] = list(map(_stationFormat, groupedStationData))
     segments: list[SegmentData] = list(map(_segmentFormat, groupedSegmentData))
 
     return stations, segments
+
+
+def _alignXBatchesInPlace(batches: list[list[TextEntity]]):
+    """Takes a batch already organized and align the X position of them.
+
+    Args:
+        Batched entities already sorted and organized from the `_splitData` function before the map.
+    Returns:
+        Nothing, this is an impure functions :(
+    """
+
+    for batch in batches:
+        reference = batch[0].Coordinates.x
+
+        remaining = batch[1:]
+
+        for cur in remaining:
+            cur.Coordinates.x = reference
+
+        batch.sort(key=lambda v: (v.Coordinates.x, -v.Coordinates.y))
+
+
+def _notXAlignedBatches(batches: list[list[TextEntity]]):
+    """This function is meant to help debug some entities and give the user/developer a quicker way if the entities are aligned
+
+    Args:
+        Batched entities already sorted and organized from the `_splitData` function before the map.
+    Returns:
+        A list contaning the batches that are not aligned.
+    """
+
+    notAlignedBatches: list[list[TextEntity]] = []
+
+    for batch in batches:
+        reference = batch[0].Coordinates.x
+
+        remaining = batch[1:]
+
+        notAligned = any(entity.Coordinates.x != reference for entity in remaining)
+
+        if notAligned:
+            notAlignedBatches.append(batch)
+
+    return notAlignedBatches
 
 
 def _stationFormat(station: list[TextEntity]) -> StationData:

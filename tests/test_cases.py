@@ -9,7 +9,7 @@ from extractor import ENTITY_LIST_ADAPTER, TextEntity, convert
 TEST_DIR = Path(__file__).parent
 
 
-@pytest.mark.parametrize("case_name", ["case 1", "case 2"])
+@pytest.mark.parametrize("case_name", ["case 1", "case 2", "case 3"])
 def test_convert_matches_expected_system(case_name: str) -> None:
     case_dir = TEST_DIR / case_name
     data_path = case_dir / "data.json"
