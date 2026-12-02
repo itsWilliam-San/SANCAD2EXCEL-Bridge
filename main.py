@@ -44,13 +44,6 @@ def dealWithRequest(request: bytes) -> System:
 
     entities = ENTITY_LIST_ADAPTER.validate_json(res.result)
 
-    path = Path("output.json")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    json_bytes = ENTITY_LIST_ADAPTER.dump_json(entities, indent=2)
-    path.write_bytes(json_bytes)
-
-    ENTITY_LIST_ADAPTER.dump_json(entities, indent=2)
-
     return extractor.convert(entities)
 
 

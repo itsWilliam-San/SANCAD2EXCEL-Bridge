@@ -1,7 +1,14 @@
 import re
 from itertools import batched, dropwhile, takewhile
 
-from flux_sdk.network import Connection, Intermediate, Pipe, Primary, Segment, System
+from flux_sdk.network import (
+    ConnectionDTO,
+    IntermediateDTO,
+    PipeDTO,
+    PrimaryDTO,
+    Segment,
+    System,
+)
 from pydantic import BaseModel, TypeAdapter
 from pydantic.aliases import AliasChoices
 from pydantic.fields import Field
@@ -315,7 +322,7 @@ def _segmentFormat(segment: list[TextEntity]) -> SegmentData:
     return result
 
 
-def stationDataToStation(station: StationData) -> Primary | Intermediate:
+def stationDataToStation(station: StationData) -> PrimaryDTO | IntermediateDTO:
     """Converte um ``StationData`` em entidade de rede ``Primary`` ou ``Intermediate``.
 
     Args:
@@ -326,14 +333,14 @@ def stationDataToStation(station: StationData) -> Primary | Intermediate:
         ou ``Primary`` caso contrário.
     """
     if INTERMEDIATE.search(station.id):
-        result = Intermediate(
+        result = IntermediateDTO(
             ID=station.id,
             TerrainLevel=station.terrain,
             InvertLevel=station.invert,
             Depth=station.depth,
         )
     else:
-        result = Primary(
+        result = PrimaryDTO(
             ID=station.id,
             TerrainLevel=station.terrain,
             InvertLevel=station.invert,
@@ -358,7 +365,7 @@ def segmentDataToSegment(segment: SegmentData) -> Segment:
     result = Segment(
         ID=segment.id,
         Connection=None,
-        Pipe=Pipe(
+        Pipe=PipeDTO(
             Material=segment.material,
             Length=segment.length,
             Slope=segment.slope,
@@ -371,7 +378,7 @@ def segmentDataToSegment(segment: SegmentData) -> Segment:
     return result
 
 
-def splitPrimaryIntermediate(stations: list[Primary | Intermediate]):
+def splitPrimaryIntermediate(stations: list[PrimaryDTO | IntermediateDTO]):
     """Separa estações convertidas em listas de ``Primary`` e ``Intermediate``.
 
     Args:
@@ -380,11 +387,11 @@ def splitPrimaryIntermediate(stations: list[Primary | Intermediate]):
     Returns:
         Tupla ``(primaries, intermediates)`` com as duas listas separadas.
     """
-    primaries: list[Primary] = []
-    intermediates: list[Intermediate] = []
+    primaries: list[PrimaryDTO] = []
+    intermediates: list[IntermediateDTO] = []
 
     for station in stations:
-        if isinstance(station, Primary):
+        if isinstance(station, PrimaryDTO):
             primaries.append(station)
         else:
             intermediates.append(station)
@@ -392,7 +399,7 @@ def splitPrimaryIntermediate(stations: list[Primary | Intermediate]):
     return primaries, intermediates
 
 
-def splitPrimaryConnection(primaries: list[Primary]):
+def splitPrimaryConnection(primaries: list[PrimaryDTO]):
     """Separa estações ``Primary`` entre poços de visita e conexões de queda.
 
     Args:
@@ -402,8 +409,8 @@ def splitPrimaryConnection(primaries: list[Primary]):
         Tupla ``(manholes, connections)`` contendo poços (``manholes``) e
         dispositivos ``TQ``/``DG`` (``connections``).
     """
-    manholes: list[Primary] = []
-    connections: list[Primary] = []
+    manholes: list[PrimaryDTO] = []
+    connections: list[PrimaryDTO] = []
 
     for primary in primaries:
         if STEP_DROP.search(primary.ID) or DROP_PIPE.search(primary.ID):
@@ -415,7 +422,7 @@ def splitPrimaryConnection(primaries: list[Primary]):
 
 
 def _joinStationSegment(
-    stations: list[Primary | Intermediate], segments: list[Segment]
+    stations: list[PrimaryDTO | IntermediateDTO], segments: list[Segment]
 ) -> System:
     """Monta o grafo da rede associando estações, conexões e intermediárias aos trechos.
 
@@ -435,12 +442,12 @@ def _joinStationSegment(
     currentSegment = 0
     for connection in connections:
         if STEP_DROP.search(connection.ID):
-            segments[currentSegment].connection = Connection(
+            segments[currentSegment].Connection = ConnectionDTO(
                 kind="TQ", InvertLevel=connection.InvertLevel
             )
             currentSegment += 1
         elif DROP_PIPE.search(connection.ID):
-            segments[currentSegment].connection = Connection(
+            segments[currentSegment].Connection = ConnectionDTO(
                 kind="DG", InvertLevel=connection.InvertLevel
             )
             currentSegment += 1
@@ -471,7 +478,7 @@ def _joinStationSegment(
     # Add the Intermediate Sections to their respective Segments
     currentSegment = -1  # The first should always not be a Intermediate
     for station in stations:
-        if isinstance(station, Intermediate):
+        if isinstance(station, IntermediateDTO):
             segment = segments[currentSegment]
 
             if segment.Intermediates is None:
@@ -544,9 +551,11 @@ def _main():
 
         if outputFilePath:
             with open(outputFilePath, "w", encoding="utf-8") as outputFile:
-                outputFile.write(result.model_dump_json(indent=2, by_alias=True))
+                outputFile.write(
+                    result.model_dump_json(indent=2, by_alias=True, exclude_none=True)
+                )
         else:
-            print(result.model_dump_json(indent=2, by_alias=True))
+            print(result.model_dump_json(indent=2, by_alias=True, exclude_none=True))
 
 
 if __name__ == "__main__":
